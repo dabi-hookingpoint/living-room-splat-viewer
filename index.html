@@ -262,6 +262,11 @@ async function main() {
   renderer.setPixelRatio(window.devicePixelRatio);
   viewerEl.appendChild(renderer.domElement);
 
+  // 드물게 GPU 컨텍스트를 잃는 경우(다른 탭이 많거나 드라이버 문제 등) 화면만 까맣게
+  // 멈추고 아무 오류도 안 뜨는 채로 끝나지 않도록, 컨텍스트가 돌아오면 새로고침합니다.
+  renderer.domElement.addEventListener("webglcontextlost", (e) => e.preventDefault());
+  renderer.domElement.addEventListener("webglcontextrestored", () => location.reload());
+
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
@@ -432,7 +437,6 @@ async function main() {
   if (isVisible) {
     renderer.setAnimationLoop(renderLoopFn);
   }
-  window.__debug = { renderer, composer, sharpenPass, scene, camera, spark, mesh, viewerEl };
 }
 
 main();
