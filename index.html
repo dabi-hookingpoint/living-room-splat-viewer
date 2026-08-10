@@ -418,7 +418,6 @@ async function main() {
 
   // 카메라가 실제로 배치된 뒤에야 화면에 뭔가 보이므로, 이 시점에 대표 사진을 치웁니다.
   posterEl.classList.add("hidden");
-  window.__firstFrameMs = performance.now();
 
   // 위아래 뒤집기 단추 ------------------------------------------------------
   document.getElementById("flipBtn").addEventListener("click", () => {
