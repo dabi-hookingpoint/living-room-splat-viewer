@@ -432,6 +432,7 @@ async function main() {
   if (isVisible) {
     renderer.setAnimationLoop(renderLoopFn);
   }
+  window.__debug = { renderer, composer, sharpenPass, scene, camera, spark, mesh, viewerEl };
 }
 
 main();
