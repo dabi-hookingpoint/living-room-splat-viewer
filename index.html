@@ -150,14 +150,47 @@
 </script>
 
 <script type="module">
-// ── 맨 위 두 줄: 여기서 파일 이름만 바꾸면 됩니다 ─────────────────────
+// ── 맨 위 세 줄: 여기서 바꾸면 됩니다 ─────────────────────────────────
 const SPLAT_FILE = "scene.sog";
 const POSTER_IMAGE = "poster.jpg"; // 다 불러오기 전까지 대신 보여줄 사진
+const SHARPEN_AMOUNT = 0.5; // 선명화 세기. 0이면 끔, 너무 올리면 경계에 흰 테두리(헤일로)가 생깁니다
 // ────────────────────────────────────────────────────────────────
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
+
+// 화면 전체에 거는 간단한 언샤프 마스크(선명화) 후처리입니다.
+// 원본 데이터(스플랫)는 그대로 두고, 마지막에 화면에 그려진 결과에만 적용됩니다.
+const SharpenShader = {
+  uniforms: { tDiffuse: { value: null }, resolution: { value: new THREE.Vector2() }, amount: { value: SHARPEN_AMOUNT } },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform vec2 resolution;
+    uniform float amount;
+    varying vec2 vUv;
+    void main() {
+      vec2 texel = 1.0 / resolution;
+      vec4 center = texture2D(tDiffuse, vUv);
+      vec4 neighbors = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0))
+                      + texture2D(tDiffuse, vUv - vec2(texel.x, 0.0))
+                      + texture2D(tDiffuse, vUv + vec2(0.0, texel.y))
+                      + texture2D(tDiffuse, vUv - vec2(0.0, texel.y));
+      vec3 sharpened = center.rgb + amount * (center.rgb * 4.0 - neighbors.rgb);
+      gl_FragColor = vec4(sharpened, center.a);
+    }
+  `,
+};
 
 // 확장자를 그대로 형식 이름으로 넘기지 않고, 대응표를 따로 둡니다.
 // (@sparkjsdev/spark 내부 SplatFileType 과 동일한 문자열입니다. .sog 의 안쪽 이름은 pcsogszip 입니다.)
@@ -233,6 +266,13 @@ async function main() {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
 
+  // 렌더러가 그린 화면에 샤픈 후처리를 한 겹 더 씌웁니다.
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const sharpenPass = new ShaderPass(SharpenShader);
+  sharpenPass.renderToScreen = true;
+  composer.addPass(sharpenPass);
+
   function resizeToContainer() {
     const w = Math.max(viewerEl.clientWidth, 1);
     const h = Math.max(viewerEl.clientHeight, 1);
@@ -241,6 +281,9 @@ async function main() {
     // 세 번째 인자 false: 캔버스의 CSS 크기(위 style의 100%)는 그대로 두고,
     // 그리는 해상도만 컨테이너 크기에 맞춥니다.
     renderer.setSize(w, h, false);
+    composer.setSize(w, h);
+    const ratio = renderer.getPixelRatio();
+    sharpenPass.uniforms.resolution.value.set(w * ratio, h * ratio);
   }
   new ResizeObserver(resizeToContainer).observe(viewerEl);
   resizeToContainer();
@@ -289,7 +332,9 @@ async function main() {
   setStep("renderer", "doing");
   let spark;
   try {
-    spark = new SparkRenderer({ renderer });
+    // Spark는 기본으로 blurAmount(0.3)만큼 인위적인 흐림을 걸어 둡니다(끊겨 보이는 것을 줄이려는
+    // 목적). 더 뚜렷하게 보이도록 끕니다.
+    spark = new SparkRenderer({ renderer, blurAmount: 0 });
     scene.add(spark);
     setStep("renderer", "done");
   } catch (e) {
@@ -382,7 +427,7 @@ async function main() {
   // 렌더 루프 --------------------------------------------------------------
   renderLoopFn = () => {
     controls.update();
-    renderer.render(scene, camera);
+    composer.render();
   };
   if (isVisible) {
     renderer.setAnimationLoop(renderLoopFn);
